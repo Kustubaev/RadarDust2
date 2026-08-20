@@ -1,0 +1,15 @@
+README.md
+pyproject.toml
+minimap_tracker/__init__.py
+minimap_tracker/__main__.py
+minimap_tracker/cli.py
+minimap_tracker/config.py
+minimap_tracker.egg-info/PKG-INFO
+minimap_tracker.egg-info/SOURCES.txt
+minimap_tracker.egg-info/dependency_links.txt
+minimap_tracker.egg-info/requires.txt
+minimap_tracker.egg-info/top_level.txt
+minimap_tracker/capture/__init__.py
+minimap_tracker/capture/base.py
+minimap_tracker/capture/mss_capturer.py
+minimap_tracker/capture/recorder.py
