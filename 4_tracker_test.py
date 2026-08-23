@@ -13,13 +13,13 @@ import config
 from models import Player
 
 
-def save_debug_images(output_folder: str, file: str, player_vis: np.ndarray, arrows_vis: np.ndarray,
+def save_debug_images(output_folder: str, file: str, player_in_map: np.ndarray, arrows_in_map: np.ndarray,
                       raw_circle_x: float = -1, raw_circle_y: float = -1,
                       raw_arrow_x: float = -1, raw_arrow_y: float = -1,
                       smooth_circle_x: float = -1, smooth_circle_y: float = -1,
                       smooth_arrow_x: float = -1, smooth_arrow_y: float = -1,
-                      prev_pred_x: float = -1, prev_pred_y: float = -1,
-                      next_pred_x: float = -1, next_pred_y: float = -1):
+                      circle_prev_x: float = -1, circle_prev_y: float = -1,
+                      circle_next_x: float = -1, circle_next_y: float = -1):
     """
     Функция для отладочной визуализации.
     Рисует точку на картинке стрелки, объединяет маски игрока и стрелки,
@@ -33,19 +33,19 @@ def save_debug_images(output_folder: str, file: str, player_vis: np.ndarray, arr
     COLOR_WHITE = (255, 255, 255)  # Сырой центр детектора
 
     # --- 1. РАБОТА С КАРТИНКОЙ СТРЕЛКИ ---
-    # Если детектор нашел стрелку, рисуем на arrows_vis красную точку
+    # Если детектор нашел стрелку, рисуем на arrows_in_map красную точку
     if raw_arrow_x >= 0:
-        cv2.circle(arrows_vis, (int(raw_arrow_x), int(raw_arrow_y)), 1, COLOR_RED, -1)
+        cv2.circle(arrows_in_map, (int(raw_arrow_x), int(raw_arrow_y)), 1, COLOR_RED, -1)
 
     # Сохраняем картинку со стрелкой
     basename = os.path.basename(file)
     name, ext = os.path.splitext(basename)
     arrow_path = os.path.join(output_folder, f"{name}_arrow{ext}")
-    cv2.imwrite(arrow_path, arrows_vis, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+    cv2.imwrite(arrow_path, arrows_in_map, [cv2.IMWRITE_PNG_COMPRESSION, 1])
 
     # --- 2. РАБОТА С ОБЪЕДИНЕННОЙ КАРТИНКОЙ ---
     # Объединяем две картинки (игрока и стрелки) в одну аддитивным сложением
-    combined_vis = cv2.add(player_vis, arrows_vis)
+    combined_vis = cv2.add(player_in_map, arrows_in_map)
 
     # Получаем высоту и ширину итоговой картинки (обычно 288x288)
     img_h, img_w = combined_vis.shape[:2]
@@ -78,15 +78,15 @@ def save_debug_images(output_folder: str, file: str, player_vis: np.ndarray, arr
         cv2.circle(combined_vis, (scx_px, scy_px), 1, COLOR_RED, -1)
 
     # Точка старого предсказания (Оранжевая)
-    if prev_pred_x >= 0:
-        px = int((prev_pred_x / 100.0) * img_w)
-        py = int((prev_pred_y / 100.0) * img_h)
+    if circle_prev_x >= 0:
+        px = int((circle_prev_x / 100.0) * img_w)
+        py = int((circle_prev_y / 100.0) * img_h)
         cv2.circle(combined_vis, (px, py), 1, COLOR_ORANGE, -1)
 
     # Точка нового предсказания (Синяя)
-    if next_pred_x >= 0:
-        px = int((next_pred_x / 100.0) * img_w)
-        py = int((next_pred_y / 100.0) * img_h)
+    if circle_next_x >= 0:
+        px = int((circle_next_x / 100.0) * img_w)
+        py = int((circle_next_y / 100.0) * img_h)
         cv2.circle(combined_vis, (px, py), 1, COLOR_BLUE, -1)
 
     # Сохраняем итоговую картинку с минимальным сжатием для скорости
@@ -253,11 +253,11 @@ def main():
 
         # Детектируем игрока и стрелки (теперь получаем еще и labels!)
         player_mask, player_center = extract_player(hsv, config.YELLOW_IDEAL_HSV, config.YELLOW_TOL)
-        arrows_vis, all_arrow_centers, arrow_labels = extract_arrows(hsv)
+        arrows_in_map, all_arrow_centers, arrow_labels = extract_arrows(hsv)
 
         # Создаем пустую картинку и накладываем на нее оригинальные пиксели маски игрока
-        player_vis = np.zeros_like(frame)
-        player_vis[player_mask == 255] = frame[player_mask == 255]
+        player_in_map = np.zeros_like(frame)
+        player_in_map[player_mask == 255] = frame[player_mask == 255]
 
         # Запоминаем предсказание с прошлого кадра (для отрисовки)
         prev_px = player.circle_prev_x
@@ -333,7 +333,7 @@ def main():
 
             # Сохраняем отладочные картинки (вся логика отрисовки внутри функции!)
             save_debug_images(
-                output_folder, file, player_vis, arrows_vis,
+                output_folder, file, player_in_map, arrows_in_map,
                 raw_circle_x, raw_circle_y,
                 raw_arrow_x, raw_arrow_y,
                 player.circle_smoothed_x, player.circle_smoothed_y,
@@ -342,7 +342,7 @@ def main():
             )
         else:
             # Если игрок вовсе не найден на кадре, всё равно сохраняем картинку со стрелками
-            save_debug_images(output_folder, file, player_vis, arrows_vis)
+            save_debug_images(output_folder, file, player_in_map, arrows_in_map)
 
     print(f"\nГотово! Результаты сохранены в: {output_folder}")
 

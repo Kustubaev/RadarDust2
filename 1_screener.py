@@ -86,7 +86,7 @@ def main():
     for t in threads:
         t.start()
 
-    interval =  1000 / config.SCREENSHOT_COUNT_IN_SECOND
+    interval =  1000 / config.SCREENSHOT_COUNT_IN_SECOND / 1000
 
     with mss.mss() as sct:
         print(f"Старт: {config.SCREENSHOT_COUNT} кадров, "
