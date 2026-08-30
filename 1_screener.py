@@ -15,7 +15,7 @@ def build_path(prefix, ts):
         name = f"{prefix}_{ts}.png"
     else:
         name = f"{prefix}.png"
-    return os.path.join(config.OUTPUT_FOLDER, name)
+    return os.path.join(config.OUTPUT_FOLDER_1, name)
 
 
 def process_shot(shot, ts, already_cropped):
@@ -58,7 +58,7 @@ def saver(q):
 
 def main():
     time.sleep(3)
-    os.makedirs(config.OUTPUT_FOLDER, exist_ok=True)
+    os.makedirs(config.OUTPUT_FOLDER_1, exist_ok=True)
 
     already_cropped = (not config.SAVE_FULL) and config.GRAB_ONLY_CROP
 

@@ -1,76 +1,67 @@
-# ФАЙЛ screener.py
-# Размер полного скриншота
+### ФАЙЛ 1_screener.py
 SCREEN_WIDTH = 1920
 SCREEN_HEIGHT = 1080
 
 # Область обрезки: X и Y — левый верхний угол области
-CROP_X = 6
-CROP_Y = 6
-CROP_WIDTH = 288
-CROP_HEIGHT = 288
+CROP_X = CROP_Y = 6
+CROP_WIDTH = CROP_HEIGHT = 288
 
-# Количество скриншотов в секунду
-SCREENSHOT_COUNT_IN_SECOND = 30
+SCREENSHOT_COUNT_IN_SECOND = 30 # Количество скриншотов в секунду
+SCREENSHOT_COUNT = 3000         # Количество скринов
 
-# Количество скринов
-SCREENSHOT_COUNT = 800
-
-
-# Папка для сохранения
-OUTPUT_FOLDER = "radar"
-
-# Имена файлов (без расширения)
-FULL_IMG_NAME = "full"
+OUTPUT_FOLDER_1 = "radar2"       # Папка для сохранения
+FULL_IMG_NAME = "full"          # Имена файлов (без расширения)
 CROP_IMG_NAME = "crop"
-
 UNIQUE_NAMES = True
 
-# --- Настройки производительности ---
-
-# Уровень сжатия PNG: 0-9. 1 = быстро (файлы больше), 6 = дефолт PIL (медленно)
-PNG_COMPRESS_LEVEL = 1
-
-# Сохранять ли полный скрин 1920x1080
-SAVE_FULL = False
-
-# Если SAVE_FULL = False — захватывать сразу ТОЛЬКО область вырезки (очень быстро)
-GRAB_ONLY_CROP = True
-
-# Количество фоновых потоков записи
-SAVE_THREADS = 5
-
-# Размер очереди (кадров в памяти; каждый ~8 МБ)
-QUEUE_SIZE = 16
+PNG_COMPRESS_LEVEL = 1          # Уровень сжатия PNG: 0-9. 1 = быстро (файлы больше), 6 = дефолт PIL (медленно)
+SAVE_FULL = False               # Сохранять ли полный скрин 1920x1080
+GRAB_ONLY_CROP = True           # Если SAVE_FULL = False — захватывать сразу ТОЛЬКО область вырезки (очень быстро)
+SAVE_THREADS = 5                # Количество фоновых потоков записи
+QUEUE_SIZE = 16                 # Размер очереди (кадров в памяти; каждый ~8 МБ)
 
 
-# ФАЙЛ subtract.py
-# --- Настройки вычитания фона (Phase 1.5) ---
+### ФАЙЛ 2_subtract.py - Настройки вычитания фона
 
-# Путь к идеальной пустой карте
-REFERENCE_MAP_PATH = "map_dust2.png"
+REFERENCE_MAP_PATH = "map_dust2.png" # Эталонная пустая карта
+INPUT_FRAMES_FOLDER = OUTPUT_FOLDER_1 # "radar" Папка с исходными кадрами
+OUTPUT_FRAMES_FOLDER = "2-2_radar_subtracted" # Папка для результатов
+# BACKGROUND_RGB = (255, 182, 193) # Пастельно-розовый цвет в формате RGB
+# BACKGROUND_RGB = (88,35,35)
+BACKGROUND_RGB = (0,0,0)
+HSV_TOLERANCE = {'h' : 50, 's': 45,'v': 90,}
 
-# Папка с исходными кадрами (где есть игрок)
-INPUT_FRAMES_FOLDER = "radar"
 
-# Папка для сохранения результата (фон удален)
-OUTPUT_FRAMES_FOLDER = "2_radar_one_point_subtracted"
+PLAYER_BOM_EXPANDED_H = (157.7, 162.3)
+PLAYER_BOM_EXPANDED_S = (88.1, 208.9)
+PLAYER_BOM_EXPANDED_V = (70.7, 198.3)
 
-# Порог чувствительности для разницы (0-255).
-# Поднял с 0 до 15, чтобы игнорировать микрошум сжатия JPG/PNG
-DIFF_THRESHOLD = 0
+PLAYER_BOM_EXPANDED = {
+    'h' : { 'min': 157, 'max': 162, },
+    'v' : { 'min': 88,  'max': 208, },
+    's' : { 'min': 198, 'max': 209, }
+}
 
-# Размер ядра для морфологической очистки маски
-# ВАЖНО: 0 вызывал ошибку/отсутствие очистки. Ставим 2 или 3.
-MORPH_KERNEL_SIZE = 0
 
-# 1. Маска для цветного тела игрока (высокая насыщенность S > 50)
-# Hue (H) от 0 до 179 захватывает все цвета.
-PLAYER_HSV_COLOR_LO = (0, 100, 100)
-PLAYER_HSV_COLOR_HI = (179, 255, 255)
 
-# 2. Маска для белой стрелки (очень яркая, V > 180, но бледная S < 80)
-PLAYER_HSV_BRIGHT_LO = (0, 0, 150)
-PLAYER_HSV_BRIGHT_HI = (179, 80, 255)
+### ФАЙЛ 2_subtract.py - Настройки вычитания фона
+# REFERENCE_MAP_PATH = "map_dust2.png"                    # Путь к идеальной пустой карте
+# INPUT_FRAMES_FOLDER = OUTPUT_FOLDER_1                   # "radar" Папка с исходными кадрами (где есть игрок)
+# OUTPUT_FRAMES_FOLDER_2 = "2_radar_one_point_subtracted" # Папка для сохранения результата (фон удален)
+#
+# DIFF_THRESHOLD = 0 # Порог чувствительности для разницы (0-255). # Поднял с 0 до 15, чтобы игнорировать микрошум сжатия JPG/PNG
+# MORPH_KERNEL_SIZE = 0 # Размер ядра для морфологической очистки маски # ВАЖНО: 0 вызывал ошибку/отсутствие очистки. Ставим 2 или 3.
+#
+#
+#
+# # 1. Маска для цветного тела игрока (высокая насыщенность S > 50)
+# # Hue (H) от 0 до 179 захватывает все цвета.
+# PLAYER_HSV_COLOR_LO = (0, 100, 100)
+# PLAYER_HSV_COLOR_HI = (179, 255, 255)
+#
+# # 2. Маска для белой стрелки (очень яркая, V > 180, но бледная S < 80)
+# PLAYER_HSV_BRIGHT_LO = (0, 0, 150)
+# PLAYER_HSV_BRIGHT_HI = (179, 80, 255)
 
 
 # --- Настройки тестового извлечения (Phase 2: Test Extraction) ---
