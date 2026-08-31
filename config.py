@@ -29,18 +29,35 @@ OUTPUT_FRAMES_FOLDER = "2-2_radar_subtracted" # Папка для результ
 # BACKGROUND_RGB = (255, 182, 193) # Пастельно-розовый цвет в формате RGB
 # BACKGROUND_RGB = (88,35,35)
 BACKGROUND_RGB = (0,0,0)
-HSV_TOLERANCE = {'h' : 50, 's': 45,'v': 90,}
+HSV_TOLERANCE = {'h' : 45, 's': 60,'v': 70,} # Идеально для удаления шума
 
 
-PLAYER_BOM_EXPANDED_H = (157.7, 162.3)
-PLAYER_BOM_EXPANDED_S = (88.1, 208.9)
-PLAYER_BOM_EXPANDED_V = (70.7, 198.3)
 
-PLAYER_BOM_EXPANDED = {
-    'h' : { 'min': 157, 'max': 162, },
-    'v' : { 'min': 88,  'max': 208, },
-    's' : { 'min': 198, 'max': 209, }
+INPUT_COLOR_TEST_FOLDER = "radar_3_fps"
+OUTPUT_COLOR_TEST_FOLDER = "12_color_test_track"
+
+PURPLE_BOMB = { # Цвета самой бомбы игрока PURPLE
+    'h': {'min': 158, 'max': 158},
+    's': {'min': 198, 'max': 201},
+    'v': {'min': 127, 'max': 144},
 }
+
+PURPLE_PLAYER = { # Расширенный диапазон игрока PURPLE
+    'h': {'min': 158, 'max': 160},
+    's': {'min': 52, 'max': 227},
+    'v': {'min': 76, 'max': 206},
+    'track_color': (183, 43, 146), # rgb цвет для окружности
+}
+
+PLAYER_AREA_WITHOUT_BOMB =  {'min': 68, 'max': 81 * 1.15} # размеры игрока с бомбой
+PLAYER_AREA_WITH_BOMB =  {'min': 87, 'max': 111* 1.15} # размеры игрока с без бомбы
+PLAYER_BOMB_PIXELS = {'min': 14 * 0.66, 'max': 27}  # граница для определения бомбы, # граница для определения бомбы
+PLAYER_AREA_MIN = 7 # весь шум удаляем
+PLAYER_MAX_DISTANCE = 2 # максимально допустимое расстояние между пикселями игрока которого ищем, всё что дальше отбрасываем
+
+
+
+
 
 
 
