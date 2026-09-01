@@ -1,3 +1,5 @@
+import numpy as np
+
 ### ФАЙЛ 1_screener.py
 SCREEN_WIDTH = 1920
 SCREEN_HEIGHT = 1080
@@ -7,7 +9,7 @@ CROP_X = CROP_Y = 6
 CROP_WIDTH = CROP_HEIGHT = 288
 
 SCREENSHOT_COUNT_IN_SECOND = 30 # Количество скриншотов в секунду
-SCREENSHOT_COUNT = 3000         # Количество скринов
+SCREENSHOT_COUNT = 2100         # Количество скринов
 
 OUTPUT_FOLDER_1 = "radar2"       # Папка для сохранения
 FULL_IMG_NAME = "full"          # Имена файлов (без расширения)
@@ -24,37 +26,66 @@ QUEUE_SIZE = 16                 # Размер очереди (кадров в �
 ### ФАЙЛ 2_subtract.py - Настройки вычитания фона
 
 REFERENCE_MAP_PATH = "map_dust2.png" # Эталонная пустая карта
-INPUT_FRAMES_FOLDER = OUTPUT_FOLDER_1 # "radar" Папка с исходными кадрами
-OUTPUT_FRAMES_FOLDER = "2-2_radar_subtracted" # Папка для результатов
+INPUT_FRAMES_FOLDER = "radar_3_fps" # "radar" Папка с исходными кадрами
+OUTPUT_FRAMES_FOLDER = "1_radar_subtracted" # Папка для результатов
 # BACKGROUND_RGB = (255, 182, 193) # Пастельно-розовый цвет в формате RGB
 # BACKGROUND_RGB = (88,35,35)
 BACKGROUND_RGB = (0,0,0)
 HSV_TOLERANCE = {'h' : 45, 's': 60,'v': 70,} # Идеально для удаления шума
 
 
+ANALYSIS_COLOR_PLAYER = "analysis_color_player"
+PLAYERS_COLOR = ["blue", "green", "yellow", "orange", "purple"] # цвета игроков
+TYPE_PLAYER = ["player", "bomb"] # игрок может быть с бомбой или без
 
-INPUT_COLOR_TEST_FOLDER = "radar_3_fps"
+
+INPUT_COLOR_TEST_FOLDER = OUTPUT_FRAMES_FOLDER
 OUTPUT_COLOR_TEST_FOLDER = "12_color_test_track"
 
-PURPLE_BOMB = { # Цвета самой бомбы игрока PURPLE
-    'h': {'min': 158, 'max': 158},
-    's': {'min': 198, 'max': 201},
-    'v': {'min': 127, 'max': 144},
+
+PLAYER_COLORS = {
+    "BLUE": {
+        "player_lo": np.array([99, 38, 143], dtype=np.uint8),
+        "player_hi": np.array([102, 127, 255], dtype=np.uint8),
+        "bomb_lo":   np.array([101, 115, 165], dtype=np.uint8),
+        "bomb_hi":   np.array([101, 116, 177], dtype=np.uint8),
+        "bgr":       (237, 200, 132)
+    },
+    "GREEN": {
+        "player_lo": np.array([80, 63, 77], dtype=np.uint8),
+        "player_hi": np.array([84, 255, 215], dtype=np.uint8),
+        "bomb_lo":   np.array([84, 255, 105], dtype=np.uint8),
+        "bomb_hi":   np.array([84, 255, 117], dtype=np.uint8),
+        "bgr":       (129, 159, 0)
+    },
+    "YELLOW": {
+        "player_lo": np.array([26, 39, 95], dtype=np.uint8),
+        "player_hi": np.array([31, 209, 255], dtype=np.uint8),
+        "bomb_lo":   np.array([28, 187, 162], dtype=np.uint8),
+        "bomb_hi":   np.array([28, 190, 202], dtype=np.uint8),
+        "bgr":       (64, 221, 234)
+    },
+    "ORANGE": {
+        "player_lo": np.array([9, 41, 75], dtype=np.uint8),
+        "player_hi": np.array([14, 242, 255], dtype=np.uint8),
+        "bomb_lo":   np.array([14, 209, 155], dtype=np.uint8),
+        "bomb_hi":   np.array([14, 214, 184], dtype=np.uint8),
+        "bgr":       (41, 125, 223)
+    },
+    "PURPLE": {
+        "player_lo": np.array([158, 52, 76], dtype=np.uint8),
+        "player_hi": np.array([160, 227, 206], dtype=np.uint8),
+        "bomb_lo":   np.array([158, 198, 127], dtype=np.uint8),
+        "bomb_hi":   np.array([158, 201, 144], dtype=np.uint8),
+        "bgr":       (146, 43, 183)
+    }
 }
 
-PURPLE_PLAYER = { # Расширенный диапазон игрока PURPLE
-    'h': {'min': 158, 'max': 160},
-    's': {'min': 52, 'max': 227},
-    'v': {'min': 76, 'max': 206},
-    'track_color': (183, 43, 146), # rgb цвет для окружности
-}
-
-PLAYER_AREA_WITHOUT_BOMB =  {'min': 68, 'max': 81 * 1.15} # размеры игрока с бомбой
-PLAYER_AREA_WITH_BOMB =  {'min': 87, 'max': 111* 1.15} # размеры игрока с без бомбы
-PLAYER_BOMB_PIXELS = {'min': 14 * 0.66, 'max': 27}  # граница для определения бомбы, # граница для определения бомбы
-PLAYER_AREA_MIN = 7 # весь шум удаляем
-PLAYER_MAX_DISTANCE = 2 # максимально допустимое расстояние между пикселями игрока которого ищем, всё что дальше отбрасываем
-
+PLAYER_AREA =  {'min': 64, 'max': 81 * 1.15} # размеры игрока с бомбой
+BOMB_AREA =  {'min': 87 * 0.95, 'max': 112 * 1.15} # размеры игрока с без бомбы
+BOMB_PIXELS_COUNT = {'min': 12 * 0.66, 'max': 27}  # граница для определения бомбы, # граница для определения бомбы
+AREA_MIN = 8 # весь шум удаляем
+AREA_MAX_DISTANCE = 2 # максимально допустимое расстояние между пикселями игрока которого ищем, всё что дальше отбрасываем
 
 
 

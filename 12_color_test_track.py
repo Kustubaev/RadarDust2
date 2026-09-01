@@ -2,192 +2,178 @@
 """
 12_color_test_track.py
 
-Находит в каждом кадре объект игрока по PURPLE_PLAYER (крупнейший плотный блоб
-без шума), классифицирует его по PURPLE_BOMB (игрок / игрок с бомбой), считает
-взвешенный центр и рисует окружности-маркеры.
+Находит в каждом кадре объекты 5 игроков по их HSV диапазонам.
+Классифицирует (игрок / игрок с бомбой), считает взвешенный центр и рисует окружности.
 
 Вход:
-    config.INPUT_COLOR_TEST_FOLDER  — вычтенные кадры, чёрный фон
-
+    cf.INPUT_COLOR_TEST_FOLDER  — вычтенные кадры, чёрный фон
 Выход:
-    config.OUTPUT_COLOR_TEST_FOLDER — те же кадры + окружности маркера
-    color_analysis/color_test_log.csv — FILE,AREA,BOMB,CX,CY,CLASS
+    cf.OUTPUT_COLOR_TEST_FOLDER — те же кадры + окружности маркера
+    color_analysis/color_test_log.csv — FILE,COLOR,AREA,BOMB,CX,CY,CLASS
 """
 
-import math
 import os
 import glob
-
+import csv
 import cv2
 import numpy as np
 
-from config import (
-    INPUT_COLOR_TEST_FOLDER, OUTPUT_COLOR_TEST_FOLDER, PNG_COMPRESS_LEVEL,
-    PURPLE_PLAYER, PURPLE_BOMB,
-    PLAYER_AREA_WITH_BOMB, PLAYER_AREA_WITHOUT_BOMB,
-    PLAYER_AREA_MIN, PLAYER_MAX_DISTANCE, PLAYER_BOMB_PIXELS,
-)
+import config as cf
 
 # ==================== НАСТРОЙКИ ====================
 
-LOG_FOLDER = "color_analysis"        # Папка для CSV-лога
+LOG_FOLDER = "color_analysis"
 LOG_FILE = "color_test_log.csv"
 
-BOMB_PIXELS_MIN = PLAYER_BOMB_PIXELS["min"]        # Столько пикселей PURPLE_BOMB в объекте -> игрок с бомбой
+CIRCLE_RADIUS = 7  # Обводка игрока, px
+CIRCLE_RADIUS_BOMB = 9  # Вторая (внешняя) окружность у игрока с бомбой, px
 
-CIRCLE_RADIUS = 7          # Обводка игрока, px
-CIRCLE_RADIUS_BOMB = 9     # Вторая (внешняя) окружность у игрока с бомбой, px
-ACCENT_COLOR_BGR = PURPLE_PLAYER["track_color"] # Коричневый (RGB 165, 42, 42 -> BGR)
+# Максимально допустимые площади для классов (берем из конфига)
+AREA_LIMITS = {
+    "PLAYER": cf.PLAYER_AREA["max"],
+    "BOMB": cf.BOMB_AREA["max"]
+}
 
-
-# ==================== ОБЪЕКТ ====================
-
-def bounds(rng):
-    """dict диапазона из config -> (lower, upper) для cv2.inRange."""
-    lo = np.array([rng[c]["min"] for c in "hsv"], dtype=np.uint8)
-    hi = np.array([rng[c]["max"] for c in "hsv"], dtype=np.uint8)
-
-    return lo, hi
+# Диапазон пикселей бомбы, при котором объект считается бомбоносцем
+BOMB_PX_MIN = cf.BOMB_PIXELS_COUNT["min"]
 
 
-def player_object(hsv, player_bounds, area_max):
-    """ Крупнейший блоб PURPLE_PLAYER площадью <= area_max. """
-    raw = cv2.inRange(hsv, *player_bounds) > 0
+# ==================== ОБРАБОТКА ====================
+
+def find_player_blob(hsv, p_lo, p_hi, area_max):
+    """Находит крупнейший плотный блоб указанного цвета площадью <= area_max."""
+    raw = cv2.inRange(hsv, p_lo, p_hi) > 0
 
     if not raw.any():
         return raw, 0
 
-    r = (PLAYER_MAX_DISTANCE + 2) // 2
+    # Склейка близко лежащих пикселей (убираем шум)
+    r = (cf.AREA_MAX_DISTANCE + 2) // 2
     kernel = np.ones((2 * r + 1, 2 * r + 1), np.uint8)
     dil = cv2.dilate(raw.view(np.uint8), kernel)
     n, labels = cv2.connectedComponents(dil, 8)
 
-    counts = np.bincount(labels[raw], minlength=n)   # честные площади блобов
+    # Честные площади блобов (считаем только по исходным пикселям)
+    counts = np.bincount(labels[raw], minlength=n)
 
-    fit = counts <= area_max                         # 1) кто вписался в потолок
-    fit[0] = False                                   # 2) фон — не кандидат
+    fit = counts <= area_max  # 1) Кто вписался в потолок площади
+    fit[0] = False  # 2) Фон (label 0) — не кандидат
 
-    if not fit.any():                                # 3) есть блобы, но все переростки
+    if not fit.any():  # 3) Есть блобы, но все переростки
         return raw, 0
 
-    counts[~fit] = 0                                 # 4) переростки выбывают
-    best = int(np.argmax(counts))                    # 5) крупнейший ИЗ ДОПУЩЕННЫХ
+    counts[~fit] = 0  # 4) Переростки выбывают
+    best = int(np.argmax(counts))  # 5) Крупнейший из допущенных
 
-    if counts[best] < PLAYER_AREA_MIN:               # 6) лучший кандидат — шум
+    if counts[best] < cf.AREA_MIN:  # 6) Лучший кандидат — шум
         return raw, 0
 
     return raw & (labels == best), int(counts[best])
 
 
-def weighted_center(hsv, mask):
-    """Центр масс маски, вес пикселя = яркость V -> (cx, cy), 2 знака."""
+def get_weighted_center(hsv, mask):
+    """Центр масс маски, вес пикселя = яркость V."""
     ys, xs = np.nonzero(mask)
-    w = hsv[ys, xs, 2].astype(float)                 # Яркая сердцевина тянет центр
-
+    w = hsv[ys, xs, 2].astype(float)
     return (round(float(np.dot(xs, w) / w.sum()), 2),
             round(float(np.dot(ys, w) / w.sum()), 2))
 
 
-# ==================== МАРКЕР ====================
+def process_frame(hsv, bgr):
+    """Ищет все 5 цветов на одном кадре и рисует маркеры."""
+    frame_log = []
 
-def draw_marker(canvas, center, cls):
-    """Окружности вокруг центра: игрок — одна r=7, с бомбой — r=7 и r=9."""
-    c = (round(center[0]), round(center[1]))
+    # Берем максимальный порог площади из двух классов, чтобы не отбросить бомбоносца заранее
+    max_allowed_area = max(AREA_LIMITS["PLAYER"], AREA_LIMITS["BOMB"])
 
-    cv2.circle(canvas, c, CIRCLE_RADIUS, ACCENT_COLOR_BGR, 1)
+    for color_name, bnd in cf.PLAYER_COLORS.items():
+        obj_mask, obj_size = find_player_blob(hsv, bnd["player_lo"], bnd["player_hi"], max_allowed_area)
 
-    if cls == "BOMB":                                # Внешнее кольцо у бомбоносца
-        cv2.circle(canvas, c, CIRCLE_RADIUS_BOMB, ACCENT_COLOR_BGR, 1)
+        if obj_size == 0:
+            continue
 
+        # Считаем пиксели бомбы внутри найденного блоба
+        bomb_pixels = int(np.count_nonzero(cv2.inRange(hsv, bnd["bomb_lo"], bnd["bomb_hi"]) & obj_mask))
 
-# ==================== CSV ====================
+        # Классификация: бомба только если пиксели в нужном диапазоне [min, max]
+        if BOMB_PX_MIN <= bomb_pixels:
+            cls = "BOMB"
+        else:
+            cls = "PLAYER"
 
-def save_log(rows, path):
-    """CSV-лог: FILE,AREA,BOMB,CX,CY,CLASS — числовая проверка порогов."""
-    content = "FILE,AREA,BOMB,CX,CY,CLASS\n" + "\n".join(
-        f"{f},{a},{b},{cx:.2f},{cy:.2f},{c}" for f, a, b, (cx, cy), c in rows
-    )
+        # Проверяем размер на соответствие конкретному классу
+        if obj_size > max_allowed_area:
+            continue
 
-    try:
-        with open(path, "w", encoding="utf-8-sig") as f:
-            f.write(content)
-    except PermissionError:
-        path = os.path.splitext(path)[0] + "_new.csv"
-        with open(path, "w", encoding="utf-8-sig") as f:
-            f.write(content)
-        print(f"Файл занят другой программой — сохранено как: {path}")
+        # Считаем центр и рисуем
+        cx, cy = get_weighted_center(hsv, obj_mask)
 
-    print(f"Лог сохранён: {path} ({len(rows)} кадров)")
+        c_round = (round(cx), round(cy))
+        cv2.circle(bgr, c_round, CIRCLE_RADIUS, bnd["bgr"], 1)
+
+        if cls == "BOMB":
+            cv2.circle(bgr, c_round, CIRCLE_RADIUS_BOMB, bnd["bgr"], 1)
+
+        frame_log.append((color_name, obj_size, bomb_pixels, cx, cy, cls))
+
+    return frame_log
 
 
 # ==================== MAIN ====================
 
 def main():
-    paths = sorted(glob.glob(os.path.join(INPUT_COLOR_TEST_FOLDER, "*.png")))
+    paths = sorted(glob.glob(os.path.join(cf.INPUT_COLOR_TEST_FOLDER, "*.png")))
 
     if not paths:
-        print("Входная папка пуста — проверь INPUT_COLOR_TEST_FOLDER.")
+        print(f"Входная папка пуста — проверь cf.INPUT_COLOR_TEST_FOLDER.")
         return
 
-    os.makedirs(OUTPUT_COLOR_TEST_FOLDER, exist_ok=True)
+    os.makedirs(cf.OUTPUT_COLOR_TEST_FOLDER, exist_ok=True)
     os.makedirs(LOG_FOLDER, exist_ok=True)
 
-    player_bounds = bounds(PURPLE_PLAYER)
-    bomb_bounds = bounds(PURPLE_BOMB)
-    area_max = {"BOMB": PLAYER_AREA_WITH_BOMB["max"],        # Верхние границы площади
-                "PLAYER": PLAYER_AREA_WITHOUT_BOMB["max"]}
+    print(
+        f"12_color_test_track: {len(paths)} кадров | Мин. площадь: {cf.AREA_MIN} px | Склейка: {cf.AREA_MAX_DISTANCE} px")
+    print("-" * 80)
 
-    print(f"12_color_test_track: {len(paths)} кадров | блоб >= {PLAYER_AREA_MIN} px "
-          f"| склейка <= {PLAYER_MAX_DISTANCE} px | BOMB если bomb >= {BOMB_PIXELS_MIN} px")
-    print("-" * 68)
-
-    counts = {"PLAYER": 0, "BOMB": 0, "OVER": 0, "EMPTY": 0}
-    rows = []
+    counts = {color: 0 for color in cf.PLAYER_COLORS.keys()}
+    all_rows = []
 
     for path in paths:
         bgr = cv2.imread(path)
-
         if bgr is None:
             print(f"Ошибка чтения: {path}")
             continue
 
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-        obj, size = player_object(hsv, player_bounds, PLAYER_AREA_WITH_BOMB["max"])
-        bomb = 0
 
-        if size == 0:                            # Объекта нет — кадр без маркера
-            cls, center = "EMPTY", (0.0, 0.0)
-        else:
-            bomb = int(np.count_nonzero(cv2.inRange(hsv, *bomb_bounds) & obj))
-            cls = "BOMB" if bomb >= BOMB_PIXELS_MIN else "PLAYER"
+        # Обрабатываем кадр (функция сама нарисует кружочки и вернет логи)
+        frame_results = process_frame(hsv, bgr)
 
-            if size > area_max[cls]:             # Слишком большой — не наш объект
-                cls, center = "OVER", (0.0, 0.0)
-            else:
-                center = weighted_center(hsv, obj)
-                draw_marker(bgr, center, cls)
+        # Собираем статистику
+        for color_name, size, bomb_px, cx, cy, cls in frame_results:
+            counts[color_name] += 1
+            all_rows.append([os.path.basename(path), color_name, size, bomb_px, cx, cy, cls])
 
-        counts[cls] += 1
-        rows.append((os.path.basename(path), size, bomb, center, cls))
+        cv2.imwrite(os.path.join(cf.OUTPUT_COLOR_TEST_FOLDER, os.path.basename(path)),
+                    bgr,
+                    [cv2.IMWRITE_PNG_COMPRESSION, cf.PNG_COMPRESS_LEVEL])
 
-        cv2.imwrite(os.path.join(OUTPUT_COLOR_TEST_FOLDER, os.path.basename(path)),
-                    bgr, [cv2.IMWRITE_PNG_COMPRESSION, PNG_COMPRESS_LEVEL])
+    # ---------- Запись логов в CSV ----------
+    csv_path = os.path.join(LOG_FOLDER, LOG_FILE)
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["FILE", "COLOR", "AREA", "BOMB", "CX", "CY", "CLASS"])
+        writer.writerows(all_rows)
 
-    # ---------- Сводка ----------
-    for cls in ("PLAYER", "BOMB"):
-        sel = [row for row in rows if row[4] == cls]
-        a = f"{min(r[1] for r in sel)}-{max(r[1] for r in sel)}" if sel else "-"
-        b = f"{min(r[2] for r in sel)}-{max(r[2] for r in sel)}" if sel else "-"
-        print(f"  {cls:<6}: {counts[cls]:5}  (area {a}, bomb px {b})")
+    # ---------- Сводка в консоли ----------
+    for c_name, cnt in counts.items():
+        print(f"  {c_name:<7}: {cnt} маркеров")
 
-    for cls in ("OVER", "EMPTY"):
-        print(f"  {cls:<6}: {counts[cls]:5}")
-
-    print("-" * 68)
-    print(f"  Маркеров поставлено: {counts['PLAYER'] + counts['BOMB']} "
-          f"(игрок r={CIRCLE_RADIUS} | бомба r={CIRCLE_RADIUS}+{CIRCLE_RADIUS_BOMB})")
-
-    save_log(rows, os.path.join(LOG_FOLDER, LOG_FILE))
+    total_markers = sum(counts.values())
+    print("-" * 80)
+    print(
+        f"  Всего маркеров поставлено: {total_markers} (игрок r={CIRCLE_RADIUS} | бомба r={CIRCLE_RADIUS}+{CIRCLE_RADIUS_BOMB})")
+    print(f"  Лог сохранен в: {csv_path}")
 
 
 if __name__ == "__main__":

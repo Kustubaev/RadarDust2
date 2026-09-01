@@ -6,13 +6,13 @@
 и печатает готовый блок для config.py.
 
 Вход:
-    10_player/*.png — игрок без бомбы (круг)
-    10_bom/*.png    — игрок с бомбой (прямоугольник)
+    ANALYSIS_COLOR_PLAYER/{color}/{TYPE_PLAYER[0]}/*.png — игрок без бомбы (круг)
+    ANALYSIS_COLOR_PLAYER/{color}/{TYPE_PLAYER[1]}/*.png — игрок с бомбой (прямоугольник)
 
 Выход:
     config-блок в консоль (копируй целиком)
-    color_analysis/player_hsv_colors.csv
-    color_analysis/bomb_hsv_colors.csv
+    ANALYSIS_COLOR_PLAYER/{color}/player_hsv_colors.csv
+    ANALYSIS_COLOR_PLAYER/{color}/bomb_hsv_colors.csv
 """
 
 import os
@@ -20,26 +20,26 @@ import glob
 
 import cv2
 import numpy as np
-
+import config as cf
 
 # ==================== НАСТРОЙКИ ====================
 
-PLAYER_FOLDER = "color_analysis/10_player"            # Кропы чистого игрока
-BOM_FOLDER = "color_analysis/10_bom"                  # Кропы игрока с бомбой
+CORE_MASS = 0.50  # Доля данных для узкого "ядра"
+EXPANDED_MASS = 0.95  # Доля данных для расширенного диапазона
+EXPAND_SHARE = 0.10  # Расширение S и V: 10% номинала с каждой стороны
 
-COLORS_DIR = "color_analysis"          # Папка для CSV с цветами
-CSV_PLAYER = "player_hsv_colors.csv"   # Все цвета игрока
-CSV_BOMB = "bomb_hsv_colors.csv"       # Все цвета игрока с бомбой
-
-CORE_MASS = 0.50       # Доля данных для узкого "ядра"
-EXPANDED_MASS = 0.95   # Доля данных для расширенного диапазона
-EXPAND_SHARE = 0.10    # Расширение S и V: 10% номинала с каждой стороны
-
-CHANNELS = ("h", "s", "v")                # Порядок каналов в выводе
-CHANNEL_INDEX = {"h": 0, "s": 1, "v": 2}   # Индексы каналов в массиве пикселей
+CHANNELS = ("h", "s", "v")  # Порядок каналов в выводе
+CHANNEL_INDEX = {"h": 0, "s": 1, "v": 2}  # Индексы каналов в массиве пикселей
 HSV_LIMITS = {"h": (0, 179), "s": (0, 255), "v": (0, 255)}  # Пределы каналов
 
-EXPAND_CHANNELS = ("s", "v")           # Какие каналы расширяем (H не трогаем)
+EXPAND_CHANNELS = ("s", "v")  # Какие каналы расширяем (H не трогаем)
+
+# Имена папок для кадров и CSV
+PLAYER_TYPE = cf.TYPE_PLAYER[0]  # "player"
+BOMB_TYPE = cf.TYPE_PLAYER[1]  # "bomb"
+
+CSV_PLAYER = "player_hsv_colors.csv"  # Все цвета игрока
+CSV_BOMB = "bomb_hsv_colors.csv"  # Все цвета игрока с бомбой
 
 
 # ==================== ЗАГРУЗКА ====================
@@ -108,7 +108,7 @@ def expand_range(rng, pixels):
 
     for ch in EXPAND_CHANNELS:
         nominal = pixels[:, CHANNEL_INDEX[ch]].mean()  # Номинал канала
-        pad = nominal * EXPAND_SHARE                   # Запас с каждой стороны
+        pad = nominal * EXPAND_SHARE  # Запас с каждой стороны
 
         lo = round(rng[ch]["min"] - pad)
         hi = round(rng[ch]["max"] + pad)
@@ -192,15 +192,31 @@ def print_stats(name, title, rows):
     print("}")
 
 
-# ==================== MAIN ====================
+# ==================== ОБРАБОТКА ОДНОГО ЦВЕТА ====================
 
-def main():
+def process_color(color_name):
+    """Собирает и выводит статистику по конкретному цвету из PLAYERS_COLOR."""
+    print(f"\n{'#' * 68}")
+    print(f"# ОБРАБОТКА ЦВЕТА: {color_name.upper()}")
+    print(f"{'#' * 68}")
+
+    # Формируем пути динамически
+    color_dir = os.path.join(cf.ANALYSIS_COLOR_PLAYER, color_name)
+    player_folder = os.path.join(color_dir, PLAYER_TYPE)
+    bom_folder = os.path.join(color_dir, BOMB_TYPE)
+
+    # Проверяем наличие папок
+    if not os.path.exists(player_folder) or not os.path.exists(bom_folder):
+        print(f"Папки для цвета '{color_name}' не найдены. Пропуск...")
+        print(f"Ожидаемые пути:\n  {player_folder}\n  {bom_folder}")
+        return
+
     # ---------- Загрузка ----------
-    player_frames = load_frames(PLAYER_FOLDER)
-    bom_frames = load_frames(BOM_FOLDER)
+    player_frames = load_frames(player_folder)
+    bom_frames = load_frames(bom_folder)
 
     if not player_frames or not bom_frames:
-        print("В одной из папок нет кадров — проверь пути.")
+        print(f"В одной из папок цвета '{color_name}' нет кадров — пропуск.")
         return
 
     player_pixels = np.vstack([f["pixels"] for f in player_frames])
@@ -210,9 +226,9 @@ def main():
     print(f"BOM:    {len(bom_frames)} кадров, {len(bom_pixels)} пикселей")
 
     # ---------- CSV всех цветов ----------
-    os.makedirs(COLORS_DIR, exist_ok=True)
-    save_colors_csv(player_pixels, os.path.join(COLORS_DIR, CSV_PLAYER))
-    save_colors_csv(bom_pixels, os.path.join(COLORS_DIR, CSV_BOMB))
+    os.makedirs(color_dir, exist_ok=True)
+    save_colors_csv(player_pixels, os.path.join(color_dir, CSV_PLAYER))
+    save_colors_csv(bom_pixels, os.path.join(color_dir, CSV_BOMB))
 
     # ---------- 1. Ядро игрока ----------
     player_core = channel_range(player_pixels, CORE_MASS)
@@ -222,10 +238,10 @@ def main():
     v_split = player_core["v"]["min"]
 
     light = bom_pixels[bom_pixels[:, 2] >= v_split]  # Светлые = игрок
-    dark = bom_pixels[bom_pixels[:, 2] < v_split]    # Тёмные = бомба
+    dark = bom_pixels[bom_pixels[:, 2] < v_split]  # Тёмные = бомба
 
     if len(light) == 0 or len(dark) == 0:
-        print("Не удалось разделить светлый/тёмный кластеры в 10_bom.")
+        print(f"Не удалось разделить светлый/тёмный кластеры в {color_name}.")
         return
 
     player_bom_core = channel_range(light, CORE_MASS)
@@ -248,9 +264,9 @@ def main():
           f"h {bomb_core['h']['min']}..{bomb_core['h']['max']}, "
           f"s {bomb_core['s']['min']}..{bomb_core['s']['max']}, "
           f"v {bomb_core['v']['min']}..{bomb_core['v']['max']}")
-    print(f"  10_player: {n_player}/{len(player_pixels)} пикселей "
+    print(f"  {PLAYER_TYPE}: {n_player}/{len(player_pixels)} пикселей "
           f"({n_player / len(player_pixels) * 100:.1f}%)")
-    print(f"  10_bom:    {n_bom}/{len(bom_pixels)} пикселей "
+    print(f"  {BOMB_TYPE}:    {n_bom}/{len(bom_pixels)} пикселей "
           f"({n_bom / len(bom_pixels) * 100:.1f}%)")
     print(f"  Зазор по V между ядрами: {gap}" + ("" if gap > 0 else "  <-- ЯДРА ПЕРЕСЕКАЮТСЯ!"))
 
@@ -260,22 +276,31 @@ def main():
 
     # ---------- Готовый блок для config.py ----------
     print("\n" + "=" * 68)
-    print("  СКОПИРУЙ В config.py")
+    print(f"  СКОПИРУЙ В config.py ДЛЯ ЦВЕТА: {color_name.upper()}")
     print("=" * 68)
 
-    print_color("PLAYER_CORE", "Ядро цвета игрока (10_player)", player_core)
-    print_color("PLAYER_BOM_CORE", "Ядро цвета игрока в кадрах с бомбой (10_bom)",
+    # Добавляем префикс цвета, чтобы переменные в конфиге не перезаписывали друг друга
+    upper_color = color_name.upper()
+
+    print_color(f"{upper_color}_PLAYER_CORE", f"Ядро цвета игрока ({color_name})", player_core)
+    print_color(f"{upper_color}_PLAYER_BOM_CORE", f"Ядро цвета игрока в кадрах с бомбой ({color_name})",
                 player_bom_core)
-    print_color("BOMB_CORE", "Ядро цвета самой бомбы (тёмный кластер из 10_bom)",
-                bomb_core)
-    print_color("PLAYER_EXPANDED", "Расширенный диапазон игрока (95% + запас)",
-                player_expanded)
-    print_color("PLAYER_BOM_EXPANDED", "Расширенный диапазон игрока с бомбой (95% + запас)",
+    print_color(f"{upper_color}_BOMB_CORE", f"Ядро цвета самой бомбы ({color_name})", bomb_core)
+    print_color(f"{upper_color}_PLAYER_EXPANDED", f"Расширенный диапазон игрока ({color_name})", player_expanded)
+    print_color(f"{upper_color}_PLAYER_BOM_EXPANDED", f"Расширенный диапазон игрока с бомбой ({color_name})",
                 player_bom_expanded)
-    print_stats("PLAYER_STATS", "Статистика игрока по кадрам (10_player)", player_rows)
-    print_stats("PLAYER_BOM_STATS", "Статистика игрока с бомбой (10_bom)", bom_rows)
+    print_stats(f"{upper_color}_PLAYER_STATS", f"Статистика игрока по кадрам ({color_name})", player_rows)
+    print_stats(f"{upper_color}_PLAYER_BOM_STATS", f"Статистика игрока с бомбой ({color_name})", bom_rows)
 
     print("\n" + "=" * 68)
+
+
+# ==================== MAIN ====================
+
+def main():
+    # Проходимся циклом по всем цветам игроков из config.py
+    for color in cf.PLAYERS_COLOR:
+        process_color(color)
 
 
 if __name__ == "__main__":
