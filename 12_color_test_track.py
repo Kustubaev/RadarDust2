@@ -3,7 +3,8 @@
 12_color_test_track.py
 
 Находит в каждом кадре объекты 5 игроков по их HSV диапазонам.
-Классифицирует (игрок / игрок с бомбой), считает взвешенный центр и рисует окружности.
+Передает координаты в класс Player для сглаживания и предсказания.
+Рисует окружности по координатам из Player.
 
 Вход:
     cf.INPUT_COLOR_TEST_FOLDER  — вычтенные кадры, чёрный фон
@@ -19,10 +20,10 @@ import cv2
 import numpy as np
 
 import config as cf
+from player import Player
 
 # ==================== НАСТРОЙКИ ====================
 
-LOG_FOLDER = "color_analysis"
 LOG_FILE = "color_test_log.csv"
 
 CIRCLE_RADIUS = 7  # Обводка игрока, px
@@ -79,44 +80,73 @@ def get_weighted_center(hsv, mask):
             round(float(np.dot(ys, w) / w.sum()), 2))
 
 
-def process_frame(hsv, bgr):
-    """Ищет все 5 цветов на одном кадре и рисует маркеры."""
-    frame_log = []
-
-    # Берем максимальный порог площади из двух классов, чтобы не отбросить бомбоносца заранее
+def process_frame(hsv, trackers):
+    """
+    Ищет все 5 цветов на одном кадре.
+    Если трекер уже инициализирован и недавно терял игрока — ищем только
+    в области вокруг его прошлой позиции (ROI), иначе — по всему кадру.
+    Возвращает (raw_detections, roi_by_color) — roi_by_color нужен только
+    для отладочной отрисовки (cf.DRAW_SEARCH_ROI), для локального поиска.
+    """
+    raw_detections = {}
+    roi_by_color = {}
     max_allowed_area = max(AREA_LIMITS["PLAYER"], AREA_LIMITS["BOMB"])
+    frame_h, frame_w = hsv.shape[:2]
 
     for color_name, bnd in cf.PLAYER_COLORS.items():
-        obj_mask, obj_size = find_player_blob(hsv, bnd["player_lo"], bnd["player_hi"], max_allowed_area)
+        tracker = trackers[color_name]
+        radius = tracker.get_search_radius()
+
+        if radius is None:
+            roi_hsv, offset_x, offset_y = hsv, 0, 0
+        else:
+            x0, y0, x1, y1 = get_roi_bounds(
+                tracker.circle_ideal_x, tracker.circle_ideal_y, radius, frame_w, frame_h
+            )
+            roi_hsv, offset_x, offset_y = hsv[y0:y1, x0:x1], x0, y0
+            roi_by_color[color_name] = (x0, y0, x1, y1)  # для отладочной отрисовки
+
+        obj_mask, obj_size = find_player_blob(roi_hsv, bnd["player_lo"], bnd["player_hi"], max_allowed_area)
 
         if obj_size == 0:
             continue
 
         # Считаем пиксели бомбы внутри найденного блоба
-        bomb_pixels = int(np.count_nonzero(cv2.inRange(hsv, bnd["bomb_lo"], bnd["bomb_hi"]) & obj_mask))
+        bomb_pixels = int(np.count_nonzero(cv2.inRange(roi_hsv, bnd["bomb_lo"], bnd["bomb_hi"]) & obj_mask))
 
-        # Классификация: бомба только если пиксели в нужном диапазоне [min, max]
+        # Классификация
         if BOMB_PX_MIN <= bomb_pixels:
             cls = "BOMB"
+            has_bomb = True
         else:
             cls = "PLAYER"
+            has_bomb = False
 
         # Проверяем размер на соответствие конкретному классу
         if obj_size > max_allowed_area:
             continue
 
-        # Считаем центр и рисуем
-        cx, cy = get_weighted_center(hsv, obj_mask)
+        # Считаем центр (в координатах ROI), сдвигаем обратно в координаты полного кадра
+        cx_local, cy_local = get_weighted_center(roi_hsv, obj_mask)
+        cx, cy = cx_local + offset_x, cy_local + offset_y
 
-        c_round = (round(cx), round(cy))
-        cv2.circle(bgr, c_round, CIRCLE_RADIUS, bnd["bgr"], 1)
+        raw_detections[color_name] = {
+            "cx": cx,
+            "cy": cy,
+            "size": obj_size,
+            "cls": cls,
+            "has_bomb": has_bomb
+        }
 
-        if cls == "BOMB":
-            cv2.circle(bgr, c_round, CIRCLE_RADIUS_BOMB, bnd["bgr"], 1)
+    return raw_detections, roi_by_color
 
-        frame_log.append((color_name, obj_size, bomb_pixels, cx, cy, cls))
-
-    return frame_log
+def get_roi_bounds(cx, cy, radius, width, height):
+    """Переводит (центр, радиус) в целочисленный bbox, обрезанный по границам кадра."""
+    x0 = max(0, int(cx - radius))
+    y0 = max(0, int(cy - radius))
+    x1 = min(width, int(cx + radius) + 1)
+    y1 = min(height, int(cy + radius) + 1)
+    return x0, y0, x1, y1
 
 
 # ==================== MAIN ====================
@@ -129,14 +159,19 @@ def main():
         return
 
     os.makedirs(cf.OUTPUT_COLOR_TEST_FOLDER, exist_ok=True)
-    os.makedirs(LOG_FOLDER, exist_ok=True)
+    os.makedirs(cf.ANALYSIS_COLOR_PLAYER, exist_ok=True)
 
     print(
         f"12_color_test_track: {len(paths)} кадров | Мин. площадь: {cf.AREA_MIN} px | Склейка: {cf.AREA_MAX_DISTANCE} px")
     print("-" * 80)
 
+    # Создаем объекты Player для каждого цвета (id = индекс цвета)
+    trackers = {color_name: Player(id=i) for i, color_name in enumerate(cf.PLAYER_COLORS.keys())}
+
     counts = {color: 0 for color in cf.PLAYER_COLORS.keys()}
     all_rows = []
+
+    # trackers['BLUE'].kill()
 
     for path in paths:
         bgr = cv2.imread(path)
@@ -146,20 +181,63 @@ def main():
 
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
 
-        # Обрабатываем кадр (функция сама нарисует кружочки и вернет логи)
-        frame_results = process_frame(hsv, bgr)
+        # 1. Получаем сырые координаты с кадра
+        raw_detections, roi_by_color = process_frame(hsv, trackers)
 
-        # Собираем статистику
-        for color_name, size, bomb_px, cx, cy, cls in frame_results:
-            counts[color_name] += 1
-            all_rows.append([os.path.basename(path), color_name, size, bomb_px, cx, cy, cls])
+        print(f"\n--- Кадр: {os.path.basename(path)} ---")
 
+        # 2. Обновляем трекеры и рисуем
+        for color_name, bnd in cf.PLAYER_COLORS.items():
+            det = raw_detections.get(color_name)
+            tracker = trackers[color_name]
+
+            if not tracker.is_alive:
+                continue # мёртвого игрока не ищем на карте
+
+            # Обновляем класс Player (передаем None, если нет обнаружения)
+            if det:
+                tracker.update(det["cx"], det["cy"], det["size"], det["has_bomb"])
+
+                # Пишем в лог только реальные обнаружения
+                counts[color_name] += 1
+                all_rows.append(
+                    [os.path.basename(path), color_name, det["size"], int(det["has_bomb"]), det["cx"], det["cy"],
+                     det["cls"]])
+            else:
+                tracker.update(None, None, 0, False)
+
+            # Вывод __str__ для каждого игрока
+            print(tracker)
+
+            # 3. Отрисовка на основе сглаженных координат из Player
+            # Рисуем только если игрок был хоть раз инициализирован
+            if tracker._is_initialized:
+                # Координаты в Player уже хранятся в пикселях!
+                px = int(tracker.circle_ideal_x)
+                py = int(tracker.circle_ideal_y)
+
+                # Проверка, что координаты в пределах изображения
+                if 0 <= px < cf.CROP_WIDTH and 0 <= py < cf.CROP_HEIGHT:
+                    c_round = (px, py)
+
+                    cv2.circle(bgr, c_round, CIRCLE_RADIUS, bnd["bgr"], 1)
+
+                    # Рисуем внешнее кольцо, если у игрока есть бомба (статус берется из объекта Player)
+                    if tracker.has_bomb:
+                        cv2.circle(bgr, c_round, CIRCLE_RADIUS_BOMB, bnd["bgr"], 1)
+
+            # Отладочная отрисовка области поиска (ROI), если она использовалась в этом кадре
+            if cf.DRAW_SEARCH_ROI and color_name in roi_by_color:
+                x0, y0, x1, y1 = roi_by_color[color_name]
+                cv2.rectangle(bgr, (x0, y0), (x1 - 1, y1 - 1), bnd["bgr"], 1)
+
+        # Сохраняем кадр
         cv2.imwrite(os.path.join(cf.OUTPUT_COLOR_TEST_FOLDER, os.path.basename(path)),
                     bgr,
                     [cv2.IMWRITE_PNG_COMPRESSION, cf.PNG_COMPRESS_LEVEL])
 
     # ---------- Запись логов в CSV ----------
-    csv_path = os.path.join(LOG_FOLDER, LOG_FILE)
+    csv_path = os.path.join(cf.ANALYSIS_COLOR_PLAYER, LOG_FILE)
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["FILE", "COLOR", "AREA", "BOMB", "CX", "CY", "CLASS"])
